@@ -5,7 +5,7 @@ from load import load_clean
 
 df = load_clean()
 
-print('\n=== Korelacje zmiennych liczbowych z log10(energii) (Spearman) ===')
+print('\nSpearman z log_energy:')
 cols = ['log_energy', 'log_size', 'depth', 'idle_watts', 'node_mem_mb', 'run_time', 'power']
 corr = df[cols].corr(method='spearman').round(2)
 print(corr['log_energy'].sort_values(ascending=False))
@@ -23,7 +23,7 @@ plt.tight_layout()
 plt.savefig('../reports/figures/06_macierz_korelacji.png')
 plt.close()
 
-print('\n=== Udział wariancji wyjaśniony przez zmienną (η²) ===')
+print('\neta^2:')
 eta = {}
 for col in ['dataset', 'log_size', 'is_gpu', 'depth', 'shape']:
     eta[col] = df.groupby(col)['log_energy'].transform('mean').var() / df['log_energy'].var()
@@ -41,6 +41,6 @@ plt.tight_layout()
 plt.savefig('../reports/figures/07_CPU_VS_GPU.png')
 plt.close()
 
-print('\n=== Stosunek energii GPU / CPU według rozmiaru sieci ===')
+print('\nGPU / CPU:')
 ratio = 10 ** (med[True] - med[False])
 print(ratio.round(2))

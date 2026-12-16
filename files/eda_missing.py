@@ -5,10 +5,10 @@ from load import load_clean
 
 df = load_clean()
 
-print('\n=== Braki danych w tabeli końcowej ===')
-print('Liczba braków (NaN):', df.isna().sum().sum())
+print('\nBraki w df:')
+print('NaN:', df.isna().sum().sum())
 print((df.isna().mean() * 100).round(2))
-print('Duplikaty run_id:', df['run_id'].duplicated().sum())
+print('duplikaty run_id:', df['run_id'].duplicated().sum())
 
 runs_path = '../data/runs_with_standardized_energy.csv'
 sinfo_path = '../data/node_sinfo.csv'
@@ -20,14 +20,14 @@ df_sinfo = pd.read_csv(sinfo_path, skipinitialspace=True)
 df_power = pd.read_csv(power_path)
 meta = pd.read_csv(meta_path)
 
-print('\n=== Braki danych w plikach źródłowych ===')
+print('\nPliki źródłowe:')
 for name, d in [('runs', df_runs), ('node_sinfo', df_sinfo), ('node_power_dist', df_power), ('metadata', meta)]:
-    print(f'{name}: wymiary {d.shape}, NaN = {d.isna().sum().sum()}')
-print('Ukryte braki: GRES = "(null)" (węzły bez GPU):', (df_sinfo['GRES'] == '(null)').sum())
+    print(name, d.shape, 'NaN:', d.isna().sum().sum())
+print('GRES (null):', (df_sinfo['GRES'] == '(null)').sum())
 
-print('\n=== Pokrycie: uruchomienia z pomiarem energii [%] ===')
+print('\nPokrycie energią [%]:')
 meta['ma_energie'] = meta['run_id'].isin(df['run_id'])
-print('Ogółem:', (meta['ma_energie'].mean() * 100).round(1))
+print('razem:', (meta['ma_energie'].mean() * 100).round(1))
 
 print((meta.groupby('batch_size')['ma_energie'].mean() * 100).round(1))
 print((meta.groupby('batch')['ma_energie'].mean() * 100).round(1))
@@ -35,17 +35,16 @@ print((meta.groupby('is_gpu')['ma_energie'].mean() * 100).round(1))
 print((meta.groupby('dataset')['ma_energie'].mean() * 100).round(1).sort_values())
 
 reszta = meta[(meta['dataset'] != '505_tecator') & (meta['batch'] != 'optimizer_energy_1_cpu')]
-print('Bez 505_tecator i optimizer_energy_1_cpu: uruchomień', len(reszta),
-      ', pokrycie', (reszta['ma_energie'].mean() * 100).round(1))
+print('bez tecator i optimizer:', len(reszta), (reszta['ma_energie'].mean() * 100).round(1))
 
-print('\n=== Kompletność siatki eksperymentu ===')
+print('\nSiatka size x depth:')
 ct = pd.crosstab(df['size'], df['depth'])
 s = ct.stack()
-print('Puste kombinacje:', (ct == 0).sum().sum(), 'z', ct.size)
+print('puste:', (ct == 0).sum().sum(), '/', ct.size)
 print(s[s == 0])
-print('Najrzadsza niepusta kombinacja:', ct[ct > 0].min().min())
-print('Mediana:', s.median())
-print('Najczęstsza kombinacja:', ct.max().max())
+print('min (bez zer):', ct[ct > 0].min().min())
+print('mediana:', s.median())
+print('max:', ct.max().max())
 
 udzial = (meta.groupby('dataset')['ma_energie'].mean() * 100).sort_values()
 udzial.plot.barh(figsize=(8, 5), label='_nolegend_')

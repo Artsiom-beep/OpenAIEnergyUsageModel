@@ -1,0 +1,287 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+\fi
+\usepackage[polish]{babel}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+\title{Zużycie energii podczas treningu sieci MLP\\
+       \large Projekt MED — analiza eksploracyjna danych BUTTER-E}
+\author{Artsiom Markevich (337587) \and Serafim Sidubayeu (341854)}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section{Wstęp i dane}
+
+Celem projektu jest przewidywanie zużycia energii przez trening sieci
+typu MLP (perceptronu wielowarstwowego) na podstawie konfiguracji znanej
+przed uruchomieniem.
+Korzystamy z BUTTER-E, zbioru NREL zawierającego pomiary zużycia energii
+na poziomie węzła obliczeniowego oraz metadane treningów na CPU i GPU
+\cite{buttere}. Obserwacją jest pojedyncze uruchomienie. Potencjalne
+predyktory to liczba parametrów, głębokość i kształt sieci, zbiór treningowy,
+rodzaj sprzętu oraz wybrane cechy węzła.
+
+Zmienną objaśnianą jest \(y=\log_{10}(E)\), gdzie \(E\) to wartość energii
+w dżulach z kolumny \texttt{energy}. Różnica o \(1\) na tej skali oznacza
+dziesięciokrotną różnicę w energii. Logarytm zmniejsza prawostronną
+asymetrię i ogranicza wpływ największych wartości.
+
+\section{Czyszczenie danych}
+
+Skrypt \texttt{load.py} odczytuje tabelę uruchomień z energią, usuwa kolumny
+stałe i pola techniczne, m.in. powtórzoną kolumnę identyfikatora oraz pola
+pomocnicze do filtrowania. Usuwa też statystyki z powtórzeń i pola związane
+z narzutem pomiarowym. Obok \texttt{log\_energy} oblicza
+\(\texttt{log\_size}=\log_2(\texttt{size})\). W analizie mamy rozmiary
+sieci zapisane jako kolejne potęgi dwójki, więc przyrost
+\texttt{log\_size} o \(1\) oznacza podwojenie liczby parametrów.
+
+Dane uruchomień połączono z danymi sprzętu po nazwie węzła. Z pola
+\texttt{GRES} odczytano typ GPU, a wartość \texttt{(null)} oznaczono jako
+brak GPU. Zapisano również pamięć RAM i miejsce na dysku. Pierwszy
+percentyl pomiarów mocy danego węzła (\texttt{p1}) posłużył jako
+przybliżenie mocy w spoczynku (\texttt{idle\_watts}).
+Tabela po połączeniu zawiera 37\,055 wierszy i 21 kolumn.
+
+Rzeczywisty czas treningu (\texttt{run\_time}) i moc tego uruchomienia
+(\texttt{power}) wykorzystujemy wyłącznie w analizie opisowej. W tabeli
+iloczyn mocy średniej i czasu odtwarza wartość energii. Obie informacje
+są dostępne po uruchomieniu, więc ich użycie do przewidywania energii
+przed treningiem powodowałoby wyciek informacji.
+\texttt{experiment\_id} zachowujemy do podziału danych na grupy podczas
+walidacji.
+
+\section{Zakresy i zmienność}
+
+Tabela~\ref{tab:zakresy} zestawia zakresy i miary zmienności zmiennych
+liczbowych. Największa wartość energii jest około 739 razy większa od
+najmniejszej, a współczynnik zmienności (\(\mathrm{CV}=\sigma/\mu\))
+wynosi \(1{,}48\). Skośność spada z \(3{,}80\) dla surowej energii do
+\(-0{,}01\) po logarytmowaniu.
+
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Zakresy i zmienność zmiennych liczbowych (\(n=37\,055\)).
+  CV to odchylenie standardowe podzielone przez średnią.}
+  \label{tab:zakresy}
+  \begin{tabular}{lrrrrrrr}
+    \hline
+    Zmienna & min & mediana & max & odch. std. & CV & max/min & skośność \\
+    \hline
+    \texttt{energy} [J] & \(3{,}0\cdot10^{4}\) & \(4{,}8\cdot10^{5}\) & \(2{,}2\cdot10^{7}\) & \(1{,}6\cdot10^{6}\) & 1,48 & 739 & 3,80 \\
+    \texttt{log\_energy} & 4,48 & 5,68 & 7,35 & 0,55 & 0,10 & 1,64 & \(-0{,}01\) \\
+    \texttt{run\_time} [s] & 115 & 1\,242 & 67\,630 & 4\,113 & 1,49 & 590 & 4,15 \\
+    \texttt{power} [W] & 235 & 349 & 580 & 59 & 0,16 & 2,46 & 0,30 \\
+    \texttt{size} & 32 & 65\,536 & \(1{,}7\cdot10^{7}\) & \(4{,}2\cdot10^{6}\) & 2,21 & \(5{,}2\cdot10^{5}\) & 2,68 \\
+    \texttt{depth} & 2 & 8 & 20 & 5,3 & 0,58 & 10 & 0,59 \\
+    \texttt{idle\_watts} [W] & 161 & 225 & 406 & 79 & 0,28 & 2,52 & 0,46 \\
+    \texttt{node\_mem\_mb} & 85\,248 & 85\,248 & 751\,616 & 322\,200 & 0,91 & 8,82 & 0,42 \\
+    \hline
+  \end{tabular}
+\end{table}
+
+Energia zmienia się przede wszystkim przez czas treningu. Czas ma podobną
+rozpiętość jak energia (max/min \(590\), CV \(1{,}49\)), natomiast średnia
+moc jest prawie stała (max/min \(2{,}46\), CV \(0{,}16\)). Mediana mocy
+wynosi około 327~W na CPU i 427~W na GPU.
+
+W badanej próbie 61\% uruchomień wykonano na CPU, a 39\% na GPU. W tabeli
+energii jest 12 zbiorów treningowych. Każdy stanowi od \(6{,}7\%\) do
+\(9{,}5\%\) próby. Liczba parametrów przyjmuje 20 wartości od \(2^5\) do
+\(2^{24}\), a głębokość 14 wartości od 2 do 20 warstw. Najmniejsze sieci
+są rzadsze: dla \(2^5\) parametrów jest 457 uruchomień, a od \(2^{11}\)
+wzwyż około 2\,100 dla każdego rozmiaru. Kształt sieci prawie nie
+różnicuje energii: mediany \(\log_{10}(E)\) dla 8 kształtów mieszczą się
+w przedziale \(5{,}64\)--\(5{,}72\).
+
+Powtórzenia tej samej konfiguracji (440 konfiguracji, 2\,910 uruchomień)
+pozwalają ocenić szum pomiaru. Odchylenie standardowe wewnątrz powtórzeń
+wynosi około \(0{,}055\) w skali \(\log_{10}\), czyli około 13\% energii.
+Przy całkowitym odchyleniu \(0{,}55\) oznacza to, że żaden model nie
+wyjaśni więcej niż około 99\% wariancji (\(R^2\approx0{,}99\)).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.96\linewidth]{01_energy_hist.png}
+  \caption{Rozkład energii w dżulach oraz rozkłady po logarytmowaniu,
+  z podziałem na CPU i GPU. Logarytm ściska długi prawy ogon surowej
+  energii, dzięki czemu łatwiej porównać obie grupy.}
+  \label{fig:hist}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.88\linewidth]{02_box_dataset.png}
+  \caption{Rozkład \(\log_{10}(E)\) według zbioru treningowego. Najniższą
+  medianę ma \texttt{splice} (\(5{,}27\)), a najwyższą \texttt{sleep}
+  (\(6{,}48\)). Odpowiada to około 16-krotnej różnicy energii na skali
+  pierwotnej.}
+  \label{fig:dataset}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.41\linewidth]{03_box_gpu.png}
+  \caption{Rozkład \(\log_{10}(E)\) na CPU i GPU. Mediana jest wyższa
+  dla GPU (\(5{,}82\) wobec \(5{,}47\)), a rozrzut jest większy na CPU
+  (odchylenie standardowe \(0{,}60\) wobec \(0{,}34\)). Wynik dotyczy
+  wszystkich analizowanych konfiguracji łącznie.}
+  \label{fig:gpu-box}
+\end{figure}
+
+\section{Stopień wypełnienia danych}
+
+W tabeli wynikowej nie ma wartości \texttt{NaN} ani powtórzonych
+\texttt{run\_id}. Nie wynika to z usuwania wierszy: brak \texttt{NaN}
+stwierdzono już we wszystkich czterech plikach źródłowych (uruchomienia
+z energią, metadane, opis węzłów i rozkłady mocy węzłów). Jedyny ukryty
+brak to tekst \texttt{(null)} w polu \texttt{GRES} dla 2\,567 węzłów.
+Funkcja \texttt{isna()} go nie wykrywa, ale oznacza on brak karty GPU,
+więc zakodowano go jako osobną kategorię \texttt{none}.
+
+Kompletność wpisów sprawdzono niezależnie od pokrycia
+pomiarami energii. W tym celu porównano identyfikatory
+\texttt{run\_id} z tabeli energii i z 64\,988 uruchomień w metadanych.
+Do tabeli energii trafia około 57\% uruchomień z metadanych. Dla CPU
+pokrycie wynosi \(45{,}9\%\), a dla GPU \(91{,}4\%\).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\linewidth]{04_pokrycie_dataset.png}
+  \caption{Udział uruchomień obecnych w tabeli energii według zbioru
+  treningowego. Czerwona linia oznacza pokrycie dla wszystkich
+  uruchomień, a \texttt{505\_tecator} ma pokrycie równe 0\%.}
+  \label{fig:coverage}
+\end{figure}
+
+Pokrycie wynosi także 0\% dla serii \texttt{optimizer\_energy\_1\_cpu},
+w której badano rozmiary partii 32–128. Po wyłączeniu obu grup z
+mianownika pokrycie wynosi \(97{,}8\%\). Braki nie są więc losowe:
+dotyczą całych bloków eksperymentu, w których energii nie zmierzono.
+Pozostałe \(2{,}2\%\) to najpewniej uruchomienia odrzucone przez filtry
+jakości autorów zbioru (w pliku zachowały się kolumny \texttt{filter\_1},
+\dots, \texttt{filter}). Wnioski dotyczą uruchomień z dostępną energią
+i nie obejmują \texttt{505\_tecator} ani efektu wielkości partii.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.60\linewidth]{05_siatka_size_depth.png}
+  \caption{Liczba uruchomień dla kombinacji rozmiaru i głębokości sieci.
+  Brakuje jednej z 280 kombinacji (\(2^5\) parametrów przy głębokości 20).
+  W niepustej komórce jest od 11 do 170 uruchomień (mediana 142).
+  Słabiej reprezentowane są najmniejsze sieci (\(2^5\)--\(2^7\)) przy
+  każdej głębokości oraz głębokości od 12 wzwyż, dodane w osobnych
+  seriach eksperymentu.}
+  \label{fig:grid}
+\end{figure}
+
+\section{Zależności między zmiennymi}
+
+Korelacja rang Spearmana opisuje kierunek i siłę zależności
+monotonicznej. Spośród cech liczbowych dostępnych przed uruchomieniem
+z \(\log_{10}(E)\) najsilniej koreluje \texttt{log\_size} (\(0{,}40\)).
+Dla pamięci RAM węzła współczynnik wynosi \(0{,}33\), dla przybliżonej
+mocy spoczynkowej \(0{,}30\), a dla głębokości \(0{,}10\).
+Pamięć RAM i moc spoczynkowa silnie korelują również ze sobą
+(\(0{,}87\)), a każda z nich z rodzajem sprzętu (dla mocy spoczynkowej
+\(0{,}84\)), ponieważ węzły z GPU mają więcej pamięci i wyższy pobór mocy
+w spoczynku. Obie zmienne niosą więc głównie informację o obecności GPU.
+Stosunkowo słaba korelacja \texttt{log\_size} wynika z tego, że dużą
+część zmienności energii wyjaśnia zbiór treningowy.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.67\linewidth]{06_macierz_korelacji.png}
+  \caption{Macierz korelacji Spearmana. Najwyższe korelacje z energią
+  logarytmiczną mają czas treningu (\(0{,}99\)) i moc uruchomienia
+  (\(0{,}53\)). Obie zmienne służą wyłącznie do opisu danych.}
+  \label{fig:corr}
+\end{figure}
+
+Porównano też udział wariancji \(\log_{10}(E)\) związany z różnicami
+średnich między grupami (\(\eta^2\)). Wynosi on około \(0{,}60\) dla
+zbioru treningowego, \(0{,}20\) dla rozmiaru, \(0{,}12\) dla CPU/GPU,
+\(0{,}014\) dla głębokości i \(0{,}005\) dla kształtu. Są to wyniki
+jednoczynnikowe, obliczone osobno dla każdej cechy.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.81\linewidth]{07_CPU_VS_GPU.png}
+  \caption{Mediana \(\log_{10}(E)\) w zależności od rozmiaru sieci na
+  CPU i GPU. Na CPU mediana rośnie wraz z rozmiarem, a na GPU zmienia
+  się nieznacznie w przedziale od około \(2^8\) do \(2^{20}\)
+  parametrów. Linie przecinają się między \(2^{22}\) i \(2^{23}\).}
+  \label{fig:interaction}
+\end{figure}
+
+Dla \(2^5\) parametrów mediana energii na GPU jest około \(7{,}6\) razy
+wyższa niż na CPU. Dla \(2^{20}\) ten stosunek spada do około \(1{,}4\),
+a dla \(2^{24}\) wynosi około \(0{,}81\). Porównanie opisuje mediany
+obserwowanych uruchomień przy danym rozmiarze i wskazuje na możliwą
+interakcję rozmiaru ze sprzętem. Zależność nie jest też liniowa: na CPU
+energia rośnie szybciej powyżej około \(2^{20}\) parametrów, a krzywa
+GPU zaczyna rosnąć dopiero od około \(2^{21}\).
+
+\section{Podsumowanie analizy}
+
+\begin{itemize}
+  \item Dane są kompletne (brak \texttt{NaN}), ale energię zmierzono
+  tylko dla 57\% uruchomień. Braki dotyczą całych bloków eksperymentu,
+  dlatego analiza nie obejmuje zbioru \texttt{505\_tecator} ani wpływu
+  wielkości partii.
+  \item Po logarytmowaniu rozkład energii jest symetryczny, co uzasadnia
+  wybór \(\log_{10}(E)\) jako zmiennej objaśnianej.
+  \item Zbiór treningowy, rozmiar sieci i rodzaj sprzętu wyjaśniają
+  osobno odpowiednio około 60\%, 20\% i 12\% wariancji; głębokość i
+  kształt sieci poniżej 2\%.
+  \item Wpływ rozmiaru zależy od sprzętu: GPU zużywa więcej energii dla
+  małych sieci, a mniej dopiero powyżej około 4--8~mln parametrów.
+  \item Zmienne \texttt{idle\_watts} i \texttt{node\_mem\_mb} powielają
+  informację o GPU, a \texttt{run\_time} i \texttt{power} są niedostępne
+  przed treningiem i nie mogą być predyktorami.
+\end{itemize}
+
+\section{Hipoteza badawcza}
+
+Zakładamy, że regresja liniowa dla \(\log_{10}(E)\), uwzględniająca
+rozmiar sieci, rodzaj sprzętu, zbiór treningowy i interakcję
+\(\texttt{log\_size}\times\texttt{is\_gpu}\), będzie przewidywać energię
+lepiej niż model z tymi samymi cechami bez interakcji. Dzięki interakcji
+model dopuszcza różne nachylenie zależności od rozmiaru dla CPU i GPU.
+Ze względu na zakrzywienie widoczne na rysunku~\ref{fig:interaction}
+sprawdzimy również człon kwadratowy \(\texttt{log\_size}^2\).
+
+Spodziewamy się, że głębokość i kształt sieci nie poprawią istotnie
+wyniku po uwzględnieniu pozostałych cech. W szczególności oczekujemy, że
+regularyzacja L1 (Lasso) wyzeruje lub silnie zmniejszy współczynniki
+głębokości, kształtu oraz zmiennych \texttt{idle\_watts} i
+\texttt{node\_mem\_mb}, które powielają informację o GPU. Wynik ten
+porównamy z innymi metodami doboru cech.
+
+Modele porównamy na podstawie RMSE w skali logarytmicznej oraz \(R^2\),
+odnosząc wynik do granicy \(R^2\approx0{,}99\) wynikającej z szumu
+pomiaru. W walidacji \texttt{GroupKFold} wszystkie uruchomienia z tym
+samym \texttt{experiment\_id} trafią do jednej grupy. Jeden
+eksperyment obejmuje powiązane konfiguracje (np. ten sam rozmiar na CPU
+i GPU lub w różnych kształtach), więc nie mogą one występować
+jednocześnie w części treningowej i walidacyjnej.
+
+\begin{thebibliography}{9}
+\bibitem{buttere}
+C. Tripp i in.,
+\emph{BUTTER-E — Energy Consumption Data for the BUTTER Empirical
+Deep Learning Dataset}, NREL, Open Energy Data Initiative, 2022.
+\href{https://doi.org/10.25984/2329316}{DOI 10.25984/2329316}.
+\end{thebibliography}
+
+\end{document}
