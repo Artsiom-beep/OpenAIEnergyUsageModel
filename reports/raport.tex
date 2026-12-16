@@ -110,12 +110,18 @@ wynosi około \(0{,}055\) w skali \(\log_{10}\), czyli około 13\% energii.
 Przy całkowitym odchyleniu \(0{,}55\) oznacza to, że żaden model nie
 wyjaśni więcej niż około 99\% wariancji (\(R^2\approx0{,}99\)).
 
+Na rysunku~\ref{fig:hist} widać, że na GPU żadne uruchomienie nie zużywa
+mniej niż około \(10^{5{,}5}\)~J, a połowa uruchomień CPU jest tańsza od
+najtańszego uruchomienia GPU. Rozkład GPU jest wąski i ma kilka szczytów,
+które odpowiadają grupom zbiorów danych, a rozkład CPU jest szeroki.
+
 \begin{figure}[H]
   \centering
   \includegraphics[width=0.96\linewidth]{01_energy_hist.png}
-  \caption{Rozkład energii w dżulach oraz rozkłady po logarytmowaniu,
-  z podziałem na CPU i GPU. Logarytm ściska długi prawy ogon surowej
-  energii, dzięki czemu łatwiej porównać obie grupy.}
+  \caption{Po lewej rozkład energii w dżulach dla wszystkich uruchomień.
+  Po prawej rozkład \(\log_{10}(E)\) osobno dla CPU i GPU, podany jako
+  procent uruchomień danej grupy, bo grupy mają różną liczebność
+  (22\,545 i 14\,510).}
   \label{fig:hist}
 \end{figure}
 
